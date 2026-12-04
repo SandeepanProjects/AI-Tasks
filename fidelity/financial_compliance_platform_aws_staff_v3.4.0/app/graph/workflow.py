@@ -38,8 +38,10 @@ class State(TypedDict, total=False):
 
 
 class Workflow:
-    def __init__(self, policy_loader, checkpointer):
+    def __init__(self, policy_loader, checkpointer, deep_agent_executor=None):
         self.loader = policy_loader
+        # Optional Deep Agents execution layer; LangGraph remains the durable supervisor.
+        self.deep_agent_executor = deep_agent_executor
         self.max_steps = settings.max_agent_steps
         self.max_reworks = settings.max_evaluation_reworks
         self.agents = {
@@ -116,7 +118,11 @@ class Workflow:
                 policies=s["policies"],
                 task_id=t["task_id"],
             )
-            return t["task_id"], await self.agents[t["kind"]].run(inp)
+            if self.deep_agent_executor is not None:
+                output = await self.deep_agent_executor.run(t, inp)
+            else:
+                output = await self.agents[t["kind"]].run(inp)
+            return t["task_id"], output
 
         results = await asyncio.gather(*(one(t) for t in todo), return_exceptions=True)
         outputs = dict(s["outputs"])

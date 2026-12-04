@@ -1,6 +1,6 @@
 from datetime import datetime
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy import String, Text, Boolean, JSON, DateTime, func, UniqueConstraint
+from sqlalchemy import String, Text, Boolean, JSON, DateTime, func, UniqueConstraint, Index
 from pgvector.sqlalchemy import Vector
 
 
@@ -107,3 +107,62 @@ class EvidenceLedgerEntry(Base):
     retrieval_method: Mapped[str] = mapped_column(String(64))
     retrieval_score: Mapped[float] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SourceDocument(Base):
+    """Logical document and immutable content version metadata."""
+    __tablename__ = "source_documents"
+    __table_args__ = (
+        Index("ix_source_documents_tenant_raw_hash", "tenant_id", "raw_sha256"),
+        Index("ix_source_documents_tenant_normalized_hash", "tenant_id", "normalized_sha256"),
+        UniqueConstraint("tenant_id", "logical_document_id", "version",
+                         name="uq_source_document_logical_version"),
+    )
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(128), index=True)
+    logical_document_id: Mapped[str] = mapped_column(String(128), index=True)
+    version: Mapped[int] = mapped_column(nullable=False)
+    raw_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    normalized_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    canonical_document_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    object_uri: Mapped[str] = mapped_column(String(2048), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="uploaded")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ParentChunkRecord(Base):
+    __tablename__ = "parent_chunks"
+    id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(128), index=True)
+    document_id: Mapped[str] = mapped_column(String(128), index=True)
+    document_version: Mapped[int] = mapped_column(nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    start_char: Mapped[int] = mapped_column(nullable=False)
+    end_char: Mapped[int] = mapped_column(nullable=False)
+
+
+class ChunkContent(Base):
+    """Tenant-scoped deduplicated embedding payload, independent of provenance."""
+    __tablename__ = "chunk_contents"
+    __table_args__ = (UniqueConstraint("tenant_id", "content_fingerprint", "embedding_model",
+                                      name="uq_chunk_content_tenant_fingerprint_model"),)
+    id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(128), index=True)
+    content_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(128), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list | None] = mapped_column(Vector(1536), nullable=True)
+
+
+class ChildChunkRecord(Base):
+    """A source-specific child-to-parent provenance edge."""
+    __tablename__ = "child_chunks"
+    id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(String(128), index=True)
+    parent_id: Mapped[str] = mapped_column(String(160), index=True)
+    document_id: Mapped[str] = mapped_column(String(128), index=True)
+    document_version: Mapped[int] = mapped_column(nullable=False)
+    content_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    start_char: Mapped[int] = mapped_column(nullable=False)
+    end_char: Mapped[int] = mapped_column(nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

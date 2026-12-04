@@ -53,3 +53,65 @@ class FallbackStrategy:
         except Exception as exc:
             log.warning("primary_retrieval_failed", error_type=type(exc).__name__)
             return await self.fallback.retrieve(db, tenant_id, query, limit)
+
+
+class ParentChildVectorRetriever:
+    """Retrieve child vectors, then expand to unique parent context.
+
+    ACL and tenant predicates are applied in SQL before vector ranking. The returned
+    hit retains child IDs/offsets for citation even though parent text is used as
+    generation context.
+    """
+    def __init__(self, embedder, reranker=None, embedding_model: str | None = None):
+        self.embedder, self.reranker = embedder, reranker
+        self.embedding_model = embedding_model
+
+    async def retrieve(self, db, tenant_id: str, query: str, limit: int = 8,
+                       authorized_document_ids: list[str] | None = None):
+        from dataclasses import dataclass
+        from sqlalchemy import select
+        from app.db.models import ChildChunkRecord, ChunkContent, ParentChunkRecord
+
+        @dataclass
+        class Hit:
+            child_id: str
+            parent_id: str
+            document_id: str
+            document_version: int
+            child_text: str
+            parent_text: str
+            start_char: int
+            end_char: int
+            score: float | None = None
+
+        vector = await self.embedder.embed_query(query)
+        stmt = (
+            select(ChildChunkRecord, ChunkContent)
+            .join(ChunkContent, (ChunkContent.tenant_id == ChildChunkRecord.tenant_id)
+                  & (ChunkContent.content_fingerprint == ChildChunkRecord.content_fingerprint))
+            .where(ChildChunkRecord.tenant_id == tenant_id,
+                   ChildChunkRecord.active.is_(True),
+                   ChunkContent.embedding.is_not(None))
+        )
+        if authorized_document_ids is not None:
+            if not authorized_document_ids:
+                return []
+            stmt = stmt.where(ChildChunkRecord.document_id.in_(authorized_document_ids))
+        stmt = stmt.order_by(ChunkContent.embedding.cosine_distance(vector)).limit(max(limit * 4, limit))
+        rows = (await db.execute(stmt)).all()
+        if not rows:
+            return []
+        parent_ids = list(dict.fromkeys(child.parent_id for child, _ in rows))
+        parents_stmt = select(ParentChunkRecord).where(
+            ParentChunkRecord.tenant_id == tenant_id,
+            ParentChunkRecord.id.in_(parent_ids),
+        )
+        parents = {p.id: p for p in (await db.scalars(parents_stmt)).all()}
+        hits = [
+            Hit(child.id, child.parent_id, child.document_id, child.document_version,
+                content.text, parents[child.parent_id].text, child.start_char, child.end_char)
+            for child, content in rows if child.parent_id in parents
+        ]
+        if self.reranker is not None:
+            hits = await self.reranker.rerank(query, hits, top_k=limit)
+        return hits[:limit]

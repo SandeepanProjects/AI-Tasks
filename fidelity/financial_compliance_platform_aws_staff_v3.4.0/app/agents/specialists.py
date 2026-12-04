@@ -30,14 +30,8 @@ class LlmSpecialist(Specialist):
             findings: list[Finding] = Field(default_factory=list)
             notes: list[str] = Field(default_factory=list)
 
-        if provider == "bedrock":
-            from app.aws.bedrock_chat import create_bedrock_chat_model
-            llm = create_bedrock_chat_model()
-        else:
-            llm = ChatOpenAI(
-                model=settings.openai_model, temperature=0, api_key=settings.openai_api_key,
-                timeout=45, max_retries=2,
-            )
+        from app.agents.model_factory import create_chat_model
+        llm = create_chat_model()
         model = llm.with_structured_output(Output)
         prompt = f"Specialty: {self.name}. Category: {self.category}.\\nStatement:\\n{payload.statement}\\nPolicies (JSON):\\n{payload.policies}"
         result = await model.ainvoke(

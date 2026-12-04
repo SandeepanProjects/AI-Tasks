@@ -76,6 +76,18 @@ and get security/compliance sign-off. In particular, validate LangGraph checkpoi
 with your pinned versions, run RLS tests under a non-owner DB role, and implement your organisation's
 identity provider and data-retention rules.
 
+## Optional integrations
+
+- AWS adapters: `pip install -e '.[aws]'`
+- Deep Agents + MCP server/client: `pip install -e '.[agentic]'`
+- Test/lint tools: `pip install -e '.[dev]'`
+
+Select Bedrock with `LLM_PROVIDER=bedrock` and `EMBEDDING_PROVIDER=bedrock`; grant the runtime IAM role access to the selected Bedrock models, S3 bucket, KMS key and Textract actions. The default pgvector embedding schema is 1536 dimensions and is paired with Titan Text Embeddings v1.
+
+## Version 3.4.0 document and agent architecture upgrade
+
+This revision adds tenant-scoped document identity/versioning, byte and normalized-content duplicate detection, child-chunk fingerprinting, parent-child chunk generation, deduplicated embedding-content storage separated from source provenance, multi-document ingestion orchestration, RLS-protected document/chunk tables, an optional Deep Agents execution adapter injected into LangGraph dispatch, an MCP tool server that obtains authority from authenticated request context, and AWS SDK retry/timeout configuration. See `docs/SCALABLE_DOCUMENT_AND_AGENT_ARCHITECTURE.md` for the complete flow and implementation boundaries. Apply `alembic upgrade head`.
+
 ## Version 3.1.0 reliability updates
 
 This revision adds transactionally persisted outbox events, tenant-scoped idempotency keys, creator/reviewer separation of duties, centralized review transitions, tenant transaction context, bounded LangGraph rework, policy version metadata, hybrid retrieval, and audit read access. Apply migrations with `alembic upgrade head`. Run Celery Beat alongside the worker; the worker must consume both `reviews` and `outbox` queues. See `docs/PRODUCTION_READINESS.md` and `docs/KNOWN_LIMITATIONS.md` for deployment requirements and remaining validation work.

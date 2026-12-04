@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "financial-compliance-review-platform"
-version = "3.3.0"
+version = "3.4.0"
 description = "Asynchronous multi-agent financial compliance review reference platform"
 requires-python = ">=3.11"
 dependencies = [
@@ -20,6 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 aws = ["boto3>=1.35,<2", "langchain-aws>=0.2,<0.3"]
 dev = ["pytest>=8,<9", "pytest-asyncio>=0.24,<1", "ruff>=0.7,<1", "mypy>=1.13,<2"]
+agentic = ["deepagents>=0.2,<1", "mcp>=1.2,<2", "langchain-mcp-adapters>=0.1,<1"]
 observability = ["opentelemetry-api>=1.27,<2", "opentelemetry-sdk>=1.27,<2", "opentelemetry-exporter-otlp-proto-http>=1.27,<2"]
 performance = ["locust>=2.32,<3"]
 [tool.setuptools.packages.find]
